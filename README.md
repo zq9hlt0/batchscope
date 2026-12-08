@@ -240,7 +240,7 @@ pipeline or resampling rules.
 Python 3.10+, standard-library runtime. `python -m unittest discover -s tests -v`.
 The tests include an independent event-by-event reference over 9,360 small plans,
 regular input/output failures, empty sources, Unicode IDs and invalid inputs.
-The [first hosted run](https://github.com/anishpentyala/batchscope/actions/runs/45344164628)
+The [first hosted run](https://github.com/zq9hlt0/batchscope/actions/runs/45344164628)
 passed the standard-library and installed-wheel checks on Python 3.10, 3.13 and
 3.15. Its Python 3.13 CPU job also passed three real PyTorch 2.15.0+cpu tests:
 unshuffled map sampling with local batch tails, two-worker map loading, and the
