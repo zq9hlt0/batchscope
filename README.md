@@ -193,6 +193,40 @@ Python API: `from batchscope import compare_plans`, then
 IDs describe declared finite models only. Comparisons are source-only and are
 not part of any published package release.
 
+## Compare per-consumer ownership (source only)
+
+Equal aggregate accounting can hide an identity moving to another rank or
+worker. To check emitted multiplicities by exact `(ID, rank, worker)`, run:
+
+```sh
+batchscope --compare-ownership examples/ownership-before.json examples/ownership-after.json
+```
+
+These plans each emit four IDs exactly once in two equal-sized rank batches.
+Reversing the input moves every ID to the other rank without changing any
+aggregate count. Ordinary `--compare` says `SAME_ACCOUNTING`; the ownership
+report says `CHANGED_OWNERSHIP`, with four gained and four lost occurrences
+across eight changed ID/consumer pairs. Those gains and losses are local
+redistribution, not extra global sample consumption.
+
+Both plans must declare the same exact ID universe. Consumers align by numeric
+rank and worker, not by position in an output list. A map rank has `worker: null`;
+it does not align with an iterable worker numbered zero. An absent consumer
+has zero emitted occurrences for every ID. The report counts changed IDs,
+consumers, ID/consumer pairs, gains and losses across the entire comparison.
+It includes up to 32 concrete witnesses in rank order, then worker order
+(`null` first), then before-plan ID order, plus `examples_omitted`.
+
+This opt-in report uses `batchscope-ownership-comparison-v1` and carries the
+separate ordinary `accounting_status` and both plans' coverage and warnings.
+Exit 0 (`SAME_OWNERSHIP`) means the modeled emitted counts at each exact key
+agree, even if order, batching, other accounting or model declarations differ.
+Exit 1 means at least one such key differs. Exit 2 means invalid input or
+failed delivery. This does not check assigned-but-dropped ownership, local
+order, batch boundaries, runtime consumption or synchronization. Reports
+include witness IDs, which may be sensitive. `compare_ownership(before, after)`
+is the Python API. The original `compare_plans` and `--compare` are unchanged.
+
 ## Report and exits
 
 Every declared ID has assigned, emitted and loader-dropped multiplicities, plus

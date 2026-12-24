@@ -1,5 +1,10 @@
 """Identity-preserving differences between two declared finite loading plans."""
-from .core import InvalidPlan, analyze
+from collections import Counter
+from heapq import nsmallest
+
+from .core import InvalidPlan, _analyze, analyze
+
+OWNERSHIP_EXAMPLES = 32
 
 
 def compare_plans(before, after):
@@ -8,7 +13,10 @@ def compare_plans(before, after):
     Positive deltas are after minus before. No arrival ordering, optimizer or
     real-run equivalence is implied, even when all accounting is unchanged.
     """
-    left, right = analyze(before), analyze(after)
+    return _compare_reports(before, after, analyze(before), analyze(after))
+
+
+def _compare_reports(before, after, left, right):
     if set(before['ids']) != set(after['ids']):
         raise InvalidPlan('comparison requires the same declared ID universe')
     right_ids = {row['id']: row for row in right['ids']}
@@ -53,3 +61,55 @@ def compare_plans(before, after):
             'consumer_counts_changed': old_consumers != new_consumers,
             'scope': ('declared finite accounting only; same accounting does not establish '
                       'same ordering, consumer identity ownership, synchronization or real consumption')}
+
+
+
+def compare_ownership(before, after):
+    """Compare exact modeled emitted multiplicities by (ID, rank, worker)."""
+    old_sequences, new_sequences = {}, {}
+    left = _analyze(before, emission_sequences=old_sequences)
+    right = _analyze(after, emission_sequences=new_sequences)
+    accounting = _compare_reports(before, after, left, right)
+    order = {identity: index for index, identity in enumerate(before['ids'])}
+    changed_ids = set()
+    changed_consumers = changed_pairs = gain = loss = 0
+    examples = []
+    for rank, worker in sorted(old_sequences.keys() | new_sequences.keys(),
+                               key=lambda pair: (pair[0], -1 if pair[1] is None else pair[1])):
+        consumer = rank, worker
+        old = Counter(old_sequences.get(consumer, ()))
+        deltas = Counter(new_sequences.get(consumer, ()))
+        deltas.subtract(old)
+        consumer_changed = False
+        for identity, delta in deltas.items():
+            if not delta:
+                continue
+            changed_ids.add(identity)
+            changed_pairs += 1
+            consumer_changed = True
+            if delta > 0:
+                gain += delta
+            else:
+                loss -= delta
+        changed_consumers += consumer_changed
+        remaining = OWNERSHIP_EXAMPLES - len(examples)
+        if consumer_changed and remaining:
+            for identity in nsmallest(remaining, (x for x in deltas if deltas[x]),
+                                       key=order.__getitem__):
+                examples.append({'id': identity, 'rank': rank, 'worker': worker,
+                                 'before': old[identity], 'after': old[identity] + deltas[identity]})
+    return {
+        'schema': 'batchscope-ownership-comparison-v1',
+        'status': 'CHANGED_OWNERSHIP' if changed_pairs else 'SAME_OWNERSHIP',
+        'accounting_status': accounting['status'],
+        'before': accounting['before'], 'after': accounting['after'],
+        'input_order_changed': accounting['input_order_changed'],
+        'universe_size': accounting['universe_size'],
+        'changed_identity_count': len(changed_ids),
+        'changed_consumer_count': changed_consumers,
+        'changed_pair_count': changed_pairs,
+        'emitted_gain_occurrences': gain, 'emitted_loss_occurrences': loss,
+        'examples': examples, 'examples_omitted': changed_pairs - len(examples),
+        'scope': ('modeled emitted occurrence counts per ID and consumer only; does not compare '
+                  'local order, batch boundaries, synchronization, contents or real consumption'),
+    }
