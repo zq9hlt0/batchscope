@@ -1,6 +1,63 @@
-"""Compare explicit local batch boundaries with a declared finite plan."""
+"""Inspect local batches from declared plans or explicitly supplied receipts."""
+from itertools import zip_longest
+
 from .core import InvalidPlan, MAX_ASSIGNMENTS, _analyze, integer
 from .receipts import audit_receipts
+
+
+def _chunks(sequence, size):
+    for offset in range(0, len(sequence), size):
+        yield sequence[offset:offset + size]
+
+
+def _first_local_batch_difference(before, after):
+    for index, (left, right) in enumerate(zip_longest(before, after)):
+        if left == right:
+            continue
+        item, before_id, after_id = next(
+            (i, old, new) for i, (old, new) in
+            enumerate(zip_longest(left or (), right or ())) if old != new
+        )
+        return {'index': index, 'before_size': None if left is None else len(left),
+                'after_size': None if right is None else len(right),
+                'first_id_index': item, 'before_id': before_id, 'after_id': after_id}
+    return None
+
+
+def compare_local_batches(before, after):
+    """Compare prospective ordered local batches on the same declared universe."""
+    before_sequences, after_sequences = {}, {}
+    left = _analyze(before, emission_sequences=before_sequences)
+    right = _analyze(after, emission_sequences=after_sequences)
+    if set(before['ids']) != set(after['ids']):
+        raise InvalidPlan('comparison requires the same declared ID universe')
+
+    left_counts = {(c['rank'], c['worker']): c['batches'] for c in left['consumers']}
+    right_counts = {(c['rank'], c['worker']): c['batches'] for c in right['consumers']}
+    differences = []
+    keys = sorted(left_counts.keys() | right_counts.keys(),
+                  key=lambda key: (key[0], -1 if key[1] is None else key[1]))
+    for key in keys:
+        witness = _first_local_batch_difference(
+            _chunks(before_sequences.get(key, ()), before['batch_size']),
+            _chunks(after_sequences.get(key, ()), after['batch_size']))
+        if witness is not None:
+            rank, worker = key
+            differences.append({'rank': rank, 'worker': worker,
+                                'before_batches': left_counts.get(key),
+                                'after_batches': right_counts.get(key),
+                                'first_difference': witness})
+    return {'schema': 'batchscope-local-batch-comparison-v1',
+            'status': 'CHANGED_LOCAL_BATCHES' if differences else 'SAME_LOCAL_BATCHES',
+            'universe_size': left['universe_size'],
+            'before': {'model': left['model'], 'coverage_status': left['status'],
+                       'local_batch_count': sum(left_counts.values())},
+            'after': {'model': right['model'], 'coverage_status': right['status'],
+                      'local_batch_count': sum(right_counts.values())},
+            'differences': differences,
+            'scope': 'Prospective nonempty local batches only; no global order, runtime '
+                     'consumption, sample contents, optimizer updates, collectives, '
+                     'or exactly-once guarantee.'}
 
 
 def audit_batches(plan, batches):
@@ -41,7 +98,7 @@ def audit_batches(plan, batches):
     expected_total = 0
     size = plan['batch_size']
     for (rank, worker), sequence in sequences.items():
-        expected = [sequence[i:i + size] for i in range(0, len(sequence), size)]
+        expected = list(_chunks(sequence, size))
         got = observed[rank, worker]
         expected_total += len(expected)
         first = next((i for i in range(max(len(expected), len(got)))

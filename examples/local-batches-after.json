@@ -1,0 +1,9 @@
+{
+  "ids": ["a", "b", "c", "d", "e"],
+  "mode": "distributed_map",
+  "ranks": 1,
+  "workers": 1,
+  "batch_size": 4,
+  "loader_drop_last": false,
+  "sampler_drop_last": false
+}

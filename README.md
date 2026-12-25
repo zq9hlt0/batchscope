@@ -193,6 +193,41 @@ Python API: `from batchscope import compare_plans`, then
 IDs describe declared finite models only. Comparisons are source-only and are
 not part of any published package release.
 
+## Compare modeled local batches across two plans
+
+```sh
+batchscope --compare-local-batches examples/local-batches-before.json examples/local-batches-after.json
+```
+
+The example uses one consumer and the same five IDs in the same order, with
+no dropping. Batch sizes 3 and 4 both give two local batches, but they split
+as `3+2` versus `4+1`. The report locates the first differing batch without
+asking you to collect receipts or giving you a full copy of either sequence.
+The older `--compare` summarizes accounting and can flag changed final-batch
+sizes; it does not show this positional witness.
+
+The API is `compare_local_batches(before, after)`. Both inputs must be valid
+plans with the same unique ID universe (order may differ). The
+`batchscope-local-batch-comparison-v1` report includes both coverage statuses,
+modeled local batch totals, and one difference per affected `(rank, worker)`
+in rank/worker order. Map consumers have a null worker; iterable consumers
+are rank/worker pairs, never reconstructed rank-level batches. It compares
+occurrence ID lists in order inside each local batch.
+
+Each witness gives the zero-based batch index, sizes on each side, and the
+zero-based ID index of the first differing item with at most two IDs. A
+missing batch has a null size; a missing item has a null ID. An absent
+consumer has a null batch count when the other side emits a batch; adding or
+removing a consumer that emits nothing is not a batch difference. Witnesses
+can contain sensitive IDs, so review what you share.
+
+Exit 0 means `SAME_LOCAL_BATCHES`, 1 means `CHANGED_LOCAL_BATCHES`, and 2 means
+invalid input or failed output delivery. Equal modeled batches can still
+agree with an empty, omitting, or duplicating plan. This does not compare
+global worker arrival order or establish real sample contents, consumption,
+optimizer updates, or synchronized collectives. The plan-to-receipt checks
+and the existing comparison reports are unchanged.
+
 ## Report and exits
 
 Every declared ID has assigned, emitted and loader-dropped multiplicities, plus
