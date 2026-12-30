@@ -249,8 +249,7 @@ Those controls compare emitted identity multiplicities and local batch counts,
 not arrival order, optimizer updates or arbitrary pipelines. NumPy was not
 installed in that CPU job; PyTorch warned about its unavailable NumPy bridge,
 which these tests do not use. Other framework versions, GPUs and custom loading
-strategies remain unvalidated. Implementation and tests were produced on Anish's behalf; no claim of his
-personal code review or use is made.
+strategies remain unvalidated.
 
 ## Audit explicit batch boundaries
 
